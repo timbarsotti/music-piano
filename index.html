@@ -77,7 +77,8 @@ input[type=file]{padding:10px}#err{color:#ffd9a8;font-weight:600}
 <div class="row"><label>Beats a minute<input type="number" id="rb" min="40" max="180" value="80"></label><label>Beats in a bar<select id="rs"><option>4</option><option>3</option><option>2</option><option>6</option></select></label></div>
 <button id="rec">Start recording</button>
 <p id="err" role="alert"></p>
-<div class="row"><button id="wipe">Remove these notes</button><button id="cls">Close</button></div>
+<div id="pub"><h3>Put this song on the website</h3><p>Download it, then upload the file to the songs folder in the GitHub repo.</p><button id="dl">Download as MIDI</button></div>
+<div class="row" style="margin-top:16px"><button id="wipe">Remove these notes</button><button id="cls">Close</button></div>
 </dialog>
 <script>
 {
@@ -98,9 +99,10 @@ const canon=()=>{const o=[];let t=0;const put=(ms,ds)=>ms.forEach((m,i)=>{const 
  for(const r of [[81,78,79,81,78,79,81,69,71,73,74,76,78,79],[78,74,76,78,66,67,69,71,69,67,69,66,67,69],[67,71,69,67,66,64,66,64,62,64,66,67,69,71],[67,71,69,71,73,74,69,71,73,74,76,78,79,81]])put(r,q);
  put([78],[4]);for(let v=0;v<5;v++)[50,45,47,42,43,38,43,45].forEach((m,i)=>o.push({m,t:v*16+i*2,d:2,h:'L'}));o.push({m:50,t:80,d:4,h:'L'});return o};
 const CANON={id:'canon',name:'Canon in D (Pachelbel)',bpm:90,bar:4,tail:1,notes:canon()};
+let site=[]; // songs published in the repo's songs/ folder
 let custom=load('pf-songs',[]),best=load('pf-best',{}),pref=load('pf-pref',{song:'canon',mode:'wait',hand:'R',speed:60});
 let song,secs=[],si=0,run=null,rec=null,micOn=null,held=new Map(),flash=[],lo=60,hi=76,pending=null;
-const songs=()=>[CANON,WARM,...custom];
+const songs=()=>[CANON,WARM,...site,...custom];
 
 // sound
 let ac;const audio=()=>{ac??=new(window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume().catch(()=>{});return ac};
@@ -127,7 +129,7 @@ const hands=s=>{const a=['R','L'].filter(h=>song.notes.some(n=>n.h===h&&inS(n,s)
 const inS=(n,s)=>n.t>=s.s-.05&&n.t<s.e-.05;
 const key=(i,h)=>`${song.id}|${secs[i].all?'all':i}|${h}`;
 function todo(){for(let i=0;i<secs.length;i++)for(const h of hands(secs[i]))if((best[key(i,h)]||0)<90)return{i,h}}
-const builtin=()=>['warm','canon'].includes(song.id);const HN={R:'right hand',L:'left hand',B:'both hands'},sn=i=>secs[i].all?'the whole song':'part '+(i+1);
+const builtin=()=>!custom.includes(song);const HN={R:'right hand',L:'left hand',B:'both hands'},sn=i=>secs[i].all?'the whole song':'part '+(i+1);
 function ui(){const sel=$('song');sel.replaceChildren(...songs().map(s=>new Option(s.name,s.id,false,s.id===song.id)));
  $('edit').textContent=builtin()?'Add song':'Edit song';
  $('secs').replaceChildren(...secs.map((s,i)=>{const b=document.createElement('button');b.setAttribute('aria-pressed',i===si);b.append(s.all?'Whole song':'Part '+(i+1));const w=document.createElement('span');hands(s).forEach(h=>{const d=document.createElement('i');d.className=(best[key(i,h)]||0)>=90?'on':'';d.title=HN[h];w.append(d)});b.append(w);b.onclick=()=>{stop();si=i;$('done').hidden=true;ui()};return b}));
@@ -237,14 +239,26 @@ $('mid').onchange=async e=>{const f=e.target.files[0];$('err').textContent='';$(
   for(const id of ['tr','tl'])$(id).replaceChildren(...ps.map((p,i)=>new Option(`${p.name||'Track '+(i+1)} (${p.ns.length} notes, around ${NN[Math.round(av(p))%12]}${Math.floor(Math.round(av(p))/12)-1})`,i)),new Option('Nothing','x'));
   const o=ps.map((p,i)=>i).sort((a,b)=>av(ps[b])-av(ps[a]));$('tr').value=o[0];$('tl').value=ps.length>1?o[o.length-1]:o[0];$('trk').hidden=false;if(!$('nm').value)$('nm').value=f.name.replace(/\.midi?$/i,'')}
  catch(x){$('err').textContent=x instanceof RangeError?'This MIDI file looks damaged.':x.message}};
-function store(notes,bpm,bar){const name=$('nm').value.trim()||'My song',id=target||'s'+Date.now();const t0=Math.floor(Math.min(...notes.map(n=>n.t))/bar+.01)*bar;notes.forEach(n=>{n.t=+(n.t-t0).toFixed(3);n.d=+n.d.toFixed(3)});
+function store(notes,bpm,bar){const name=$('nm').value.trim()||'My song',id=target||'s'+Date.now();align(notes,bar);
  custom=custom.filter(s=>s.id!==id);custom.push({id,name,bpm,bar,notes});for(const k in best)if(k.startsWith(id+'|'))delete best[k];save('pf-best',best);const ok=save('pf-songs',custom);$('dlg').close();pref.mode='listen';pick(id);if(!ok)coach('Ready to play, but this browser couldn’t save it for next time.')}
-$('imp').onclick=()=>{const r=$('tr').value,l=$('tl').value,P=pending.ps,cp=(i,h)=>i==='x'?[]:P[i].ns.map(n=>({m:n.m,t:n.t,d:n.d,h}));let R,L;if(r===l&&r!=='x'){const a=cp(r,'R');R=a.filter(n=>n.m>=60);L=a.filter(n=>n.m<60).map(n=>({...n,h:'L'}))}else{R=cp(r,'R');L=cp(l,'L')}
- if($('mono').checked){R=group(R).map(x=>x.ns[x.ns.length-1].n);R.forEach((n,i)=>{if(R[i+1])n.d=Math.min(n.d,R[i+1].t-n.t)})}
- if(!R.length&&!L.length){$('err').textContent='Choose a track for at least one hand.';return}store([...R,...L],pending.bpm,pending.bar)};
+function split(P,r,l,mono){const cp=(i,h)=>i==='x'?[]:P[i].ns.map(n=>({m:n.m,t:n.t,d:n.d,h}));let R,L;if(r===l&&r!=='x'){const a=cp(r,'R');R=a.filter(n=>n.m>=60);L=a.filter(n=>n.m<60).map(n=>({...n,h:'L'}))}else{R=cp(r,'R');L=cp(l,'L')}
+ if(mono){R=group(R).map(x=>x.ns[x.ns.length-1].n);R.forEach((n,i)=>{if(R[i+1])n.d=Math.min(n.d,R[i+1].t-n.t)})}return[...R,...L]}
+function align(notes,bar){const t0=Math.floor(Math.min(...notes.map(n=>n.t))/bar+.01)*bar;notes.forEach(n=>{n.t=+(n.t-t0).toFixed(3);n.d=+n.d.toFixed(3)});return notes}
+$('imp').onclick=()=>{const ns=split(pending.ps,$('tr').value,$('tl').value,$('mono').checked);if(!ns.length){$('err').textContent='Choose a track for at least one hand.';return}store(ns,pending.bpm,pending.bar)};
+// Tracks named "Right hand" and "Left hand" are used as they are; otherwise the highest and lowest tracks are used.
+function auto({ps,bpm,bar}){const at=n=>ps.findIndex(p=>p.name===n),R=at('Right hand'),L=at('Left hand');let ns;if(R>=0||L>=0)ns=split(ps,R<0?'x':R,L<0?'x':L,false);
+ else{const av=p=>p.ns.reduce((a,n)=>a+n.m,0)/p.ns.length,o=ps.map((p,i)=>i).sort((a,b)=>av(ps[b])-av(ps[a]));ns=split(ps,o[0],o[o.length-1],true)}return{bpm,bar,notes:align(ns,bar)}}
+function toMidi(s){const Q=480,vl=v=>{const o=[v&127];while(v>>=7)o.unshift(v&127|128);return o},u4=n=>[n>>>24,n>>16&255,n>>8&255,n&255],tx=t=>[...new TextEncoder().encode(t)],chunk=b=>[...tx('MTrk'),...u4(b.length),...b],end=[0,255,47,0],us=Math.round(6e7/s.bpm),half=s.bar%1!==0;
+ const tracks=[chunk([0,255,81,3,us>>16&255,us>>8&255,us&255,0,255,88,4,half?s.bar*2:s.bar,half?3:2,24,8,...end])];
+ for(const [h,n,c] of [['R','Right hand',0],['L','Left hand',1]]){const ev=[];for(const x of s.notes)if(x.h===h){const a=Math.round(x.t*Q);ev.push([a,1,144|c,x.m,80],[Math.max(a+1,Math.round((x.t+x.d)*Q)),0,128|c,x.m,0])}if(!ev.length)continue;ev.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let p=0;const b=[0,255,3,n.length,...tx(n)];for(const e of ev){b.push(...vl(e[0]-p),e[2],e[3],e[4]);p=e[0]}tracks.push(chunk([...b,...end]))}
+ return new Uint8Array([...tx('MThd'),0,0,0,6,0,1,0,tracks.length,Q>>8,Q&255,...tracks.flat()])}
+$('dl').onclick=()=>{const u=URL.createObjectURL(new Blob([toMidi(song)],{type:'audio/midi'})),a=document.createElement('a');a.href=u;a.download=(song.name.replace(/[^\p{L}\p{N} ._-]/gu,'').trim()||'song')+'.mid';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)};
+async function loadSite(want){if(!location.protocol.startsWith('http'))return;let list;try{const q=await fetch('songs/list.json',{cache:'no-cache'});if(!q.ok)return;list=await q.json()}catch{return}
+ const got=await Promise.all(list.map(async f=>{try{const q=await fetch('songs/'+encodeURIComponent(f),{cache:'no-cache'});if(!q.ok)throw Error('HTTP '+q.status);return{id:'site-'+f,name:f.replace(/\.midi?$/i,''),...auto(midi(await q.arrayBuffer()))}}catch(e){console.warn('Skipped songs/'+f+':',e.message)}}));
+ site=got.filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));if(!site.length)return;if(!run&&!rec&&!$('dlg').open&&site.some(x=>x.id===want)&&song.id==='canon')pick(want);else ui()}
 
 // controls
-let target=null;function open(){stop();ui();target=builtin()?null:song.id;$('dlg').querySelector('h2').textContent=target?song.name:'Add a song';$('nm').value=target?song.name:'';$('err').textContent='';$('trk').hidden=true;$('mid').value='';$('wipe').hidden=!(target&&song.notes.length);$('dlg').showModal()}
+let target=null;function open(){stop();ui();target=builtin()?null:song.id;$('dlg').querySelector('h2').textContent=target?song.name:'Add a song';$('nm').value=target?song.name:'';$('err').textContent='';$('trk').hidden=true;$('mid').value='';$('wipe').hidden=$('pub').hidden=!target;$('dlg').showModal()}
 $('song').add(new Option(''));$('song').onchange=e=>{if(e.target.value==='+'){pick('canon');open()}else pick(e.target.value)};
 $('edit').onclick=open;$('cls').onclick=()=>$('dlg').close();
 $('wipe').onclick=()=>{custom=custom.filter(s=>s.id!==target);save('pf-songs',custom);$('dlg').close();pick('canon')};
@@ -254,6 +268,6 @@ $('next').onclick=()=>{$('done').hidden=true;nextFn()};$('again').onclick=()=>{$
 for(const id of ['mode','hand'])$(id).onclick=e=>{const v=e.target.dataset.v;if(!v||rec)return;stop();pref[id]=v;save('pf-pref',pref);$('done').hidden=true;ui()};
 $('speed').oninput=e=>{pref.speed=+e.target.value;$('spo').textContent=pref.speed+'%';save('pf-pref',pref)};
 const ui0=ui;ui=function(){ui0();$('song').add(new Option('Add another song…','+'))};
-pick(pref.song);requestAnimationFrame(frame);
+const want=pref.song;pick(want);requestAnimationFrame(frame);loadSite(want);
 }
 </script></body></html>
