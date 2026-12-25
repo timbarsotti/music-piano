@@ -1,6 +1,6 @@
 # Songs
 
-Upload a `.mid` file to this folder and it appears in the app's song menu once GitHub Pages has rebuilt the site.
+Upload a MIDI (`.mid`) or sheet music (`.musicxml` or `.mxl`) file to this folder and it appears in the app's song menu once GitHub Pages has rebuilt the site.
 
 - The file name is the song title: `Ode to Joy.mid` shows as "Ode to Joy".
 - Tracks named "Right hand" and "Left hand" are used as they are. Otherwise the highest track goes to the right hand (one note at a time) and the lowest to the left.

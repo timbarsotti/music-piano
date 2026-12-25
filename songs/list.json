@@ -1,4 +1,4 @@
 ---
 ---
 {%- assign sep = "" -%}
-[{%- for f in site.static_files -%}{%- assign ext = f.extname | downcase -%}{%- if f.path contains "/songs/" -%}{%- if ext == ".mid" or ext == ".midi" -%}{{ sep }}{{ f.name | jsonify }}{%- assign sep = "," -%}{%- endif -%}{%- endif -%}{%- endfor -%}]
+[{%- for f in site.static_files -%}{%- assign ext = f.extname | downcase -%}{%- if f.path contains "/songs/" -%}{%- if ext == ".mid" or ext == ".midi" or ext == ".musicxml" or ext == ".mxl" -%}{{ sep }}{{ f.name | jsonify }}{%- assign sep = "," -%}{%- endif -%}{%- endif -%}{%- endfor -%}]
