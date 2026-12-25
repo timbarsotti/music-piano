@@ -305,26 +305,30 @@ addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(held.has(k)){release
 addEventListener('blur',()=>held.clear());document.addEventListener('visibilitychange',()=>{if(document.hidden&&run){stop();ui()}});
 
 // microphone: one note at a time
-function pitch(b,sr){let e=0;for(const v of b)e+=v*v;const rms=Math.sqrt(e/b.length);if(rms<.004)return{rms};const n=b.length/2,mx=Math.min(n-1,Math.floor(sr/({bass:38,cello:55}[pref.inst]||60))),mn=Math.floor(sr/1400),c=new Float32Array(mx+2);
+function pitch(b,sr,gate=.004,min=.85){let e=0;for(const v of b)e+=v*v;const rms=Math.sqrt(e/b.length);if(rms<gate)return{rms};const n=b.length/2,mx=Math.min(n-1,Math.floor(sr/({bass:38,cello:55}[pref.inst]||60))),mn=Math.floor(sr/1400),c=new Float32Array(mx+2);
  for(let k=0;k<=mx+1;k++){let a=0,q=0;for(let i=0;i<n;i+=2){const x=b[i],y=b[i+k];a+=x*y;q+=x*x+y*y}c[k]=q?2*a/q:0}
- let k=mn;while(k<mx&&c[k]>0)k++;let top=0;const pk=[];for(;k<=mx;k++)if(c[k]>c[k-1]&&c[k]>=c[k+1]&&c[k]>.5){pk.push(k);top=Math.max(top,c[k])}
- const p=pk.find(i=>c[i]>top*.92);if(!p||c[p]<.85)return{rms};const d=(c[p-1]-c[p+1])/(2*(c[p-1]-2*c[p]+c[p+1])||1);return{rms,cl:c[p],m:Math.round(69+12*Math.log2(sr/(p+d)/440))}}
+ let k=mn;while(k<mx&&c[k]>0)k++;let top=0;const pk=[];for(;k<=mx;k++)if(c[k]>c[k-1]&&c[k]>=c[k+1]&&c[k]>.4){pk.push(k);top=Math.max(top,c[k])}
+ const p=pk.find(i=>c[i]>top*.92);if(!p||c[p]<min)return{rms};const d=(c[p-1]-c[p+1])/(2*(c[p-1]-2*c[p]+c[p+1])||1);return{rms,cl:c[p],m:Math.round(69+12*Math.log2(sr/(p+d)/440))}}
 // is this note sounding, even among others? Compares its harmonics with the pitches either side
 let hann;function level(b,f,sr){const w=2*Math.cos(2*Math.PI*f/sr);let p=0,q=0;for(let i=0;i<b.length;i++){const v=b[i]*hann[i]+w*p-q;q=p;p=v}return Math.sqrt(Math.max(0,p*p+q*q-w*p*q))*4/b.length}
-function sounds(b,m,sr,rms){hann??=Float32Array.from(b,(_,i)=>.5-.5*Math.cos(2*Math.PI*i/b.length));const f=440*2**((m-69)/12),pk=[];for(let h=1;h<=4;h++){const F=f*h;if(F>sr*.4)break;const at=x=>level(b,F*2**(x/12),sr),c=Math.max(at(0),at(.12),at(-.12));pk.push(c>.0015&&c>rms*.12&&c>1.6*Math.max(at(-1),at(1),at(-.75),at(.75)))}
- return m>=52?pk[0]&&(pk[1]||pk[2]||f>700):pk.slice(1).filter(Boolean).length>=2}
-function hear(M){const a=ac,b=M.b,sr=a.sampleRate,now=a.currentTime;if(a.state!=='running'){a.resume().catch(()=>{});return}M.an.getFloatTimeDomainData(b);
+function sounds(b,m,sr,rms,gate,pair){hann??=Float32Array.from(b,(_,i)=>.5-.5*Math.cos(2*Math.PI*i/b.length));const f=440*2**((m-69)/12),pk=[];for(let h=1;h<=4;h++){const F=f*h;if(F>sr*.4)break;const at=x=>level(b,F*2**(x/12),sr),c=Math.max(at(0),at(.12),at(-.12));pk.push(c>gate*.35&&c>rms*.12&&c>1.6*Math.max(at(-1),at(1),at(-.75),at(.75)))}
+ // a phone barely hears the lowest harmonic of an unplugged string, so the next three together also count
+ return m>=52?pk[0]&&(pk[1]||pk[2]||f>700)||pk.slice(1).filter(Boolean).length>=(pair?2:3):pk.slice(1).filter(Boolean).length>=2}
+// the mic button fills up with the level it hears
+function meter(M){const v=Math.round(Math.min(1,Math.max(0,Math.log(M.lv/M.gate)/Math.log(40)))*20)*5;if(v!==M.shown){M.shown=v;$('mic').style.background=`linear-gradient(to top,#c2476a ${v}%,var(--deep) ${v}%)`}}
+function hear(M){const a=ac,b=M.b,sr=a.sampleRate,now=a.currentTime;if(a.state!=='running'){a.resume().catch(()=>{});return}M.an.getFloatTimeDomainData(b);M.hp.frequency.value={bass:35,cello:55,piano:50}[pref.inst]||75;
  // onsets: a sudden rise in loudness means a new note, even if the last one still rings
- const hop=neck()&&neck().h==='L'||neck()?.bow?2048:1024,k=Math.min(4,Math.floor((now-M.t)*sr/hop));if(k){M.t=now;for(let j=k;j>0;j--){let e=0;const z=b.length-(j-1)*hop;for(let i=z-hop;i<z;i++)e+=b[i]*b[i];e=Math.sqrt(e/hop);const low=Math.min(...M.env);if(e>.005&&e>1.3*low+.002&&now-M.on>.13)M.on=now-(j-1)*hop/sr;if(now-M.on<=.13)M.env.fill(M.on===M.pk0?M.pk=Math.max(M.pk,e):M.pk=e),M.pk0=M.on;else{M.env.push(e);M.env.shift()}}}
- const r=pitch(b.subarray(b.length-4096),sr);if(r.m!=null&&r.m===M.c)M.n++;else{M.c=r.m??null;M.n=r.m==null?0:1}
- if(run?.mode==='listen')return;const fresh=M.on>M.acc,age=now-M.on,hit=m=>{M.acc=now;M.tn=0;press(m,true)};
+ const hop=neck()&&neck().h==='L'||neck()?.bow?2048:1024,k=Math.min(4,Math.floor((now-M.t)*sr/hop));if(k){M.t=now;for(let j=k;j>0;j--){let e=0;const z=b.length-(j-1)*hop;for(let i=z-hop;i<z;i++)e+=b[i]*b[i];e=Math.sqrt(e/hop);M.fl=Math.min(Math.max(e,.0002),M.fl*1.003);M.gate=Math.min(.004,Math.max(.0006,M.fl*2));M.lv=Math.max(e,M.lv*.8);const low=Math.min(...M.env);if(e>M.gate*1.25&&e>1.3*low+M.gate*.4&&now-M.on>.13)M.on=now-(j-1)*hop/sr;if(now-M.on<=.13)M.env.fill(M.on===M.pk0?M.pk=Math.max(M.pk,e):M.pk=e),M.pk0=M.on;else{M.env.push(e);M.env.shift()}}}
+ meter(M);const r=pitch(b.subarray(b.length-4096),sr,M.gate,.65);if(r.m!=null&&r.m===M.c)M.n++;else{M.c=r.m??null;M.n=r.m==null?0:1}
+ if(run?.mode==='listen')return;const fresh=M.on>M.acc,age=now-M.on,hit=m=>{M.ref=M.ref?M.ref*.7+r.rms*.3:r.rms;M.acc=M.ok=now;M.tn=0;press(m,true)};
  let want=[],prev=[];if(run?.mode==='wait'){want=(run.gs[run.gi]?.ns||[]).map(q=>q.n);prev=run.gs[run.gi-1]?.ns.map(q=>q.n)||[]}else if(run){const w=.3*rate(),p=run.pos-(fresh?age:0)*rate();want=run.gs.flatMap(x=>x.ns.filter(q=>!q.ok&&Math.abs(q.n.t-p)<=w).map(q=>q.n))}else want=ready();
- const pc=m=>m%12,t=want.find(n=>r.m!=null&&pc(r.m)===pc(n.m))||(r.rms>.004&&want.find(n=>sounds(b,n.m,sr,r.rms)));
+ const pc=m=>m%12,t=want.find(n=>r.m!=null&&pc(r.m)===pc(n.m))||(r.rms>M.gate&&want.find(n=>sounds(b,n.m,sr,r.rms,M.gate,want.length>1&&run?.mode==='wait')));
  if(t){M.tn=M.tm===t.m?M.tn+1:1;M.tm=t.m;if(fresh&&age>.05&&M.tn>=2)return hit(t.m);if(run?.mode==='wait'&&r.m===t.m&&M.n>=5&&!prev.some(n=>pc(n.m)===pc(t.m)))hit(t.m);return}
- M.tn=0;if(r.m!=null&&fresh&&age>.09&&M.n>=(run?3:2)&&M.on!==M.told&&(!run||r.cl>.92&&!prev.some(n=>pc(n.m)===pc(r.m)))){M.told=M.on;press(r.m,true)}}
-async function mic(){if(micOn){micOn.stream.getTracks().forEach(t=>t.stop());clearInterval(micOn.iv);micOn=null;$('mic').textContent='Use mic';$('mic').setAttribute('aria-pressed',false);return}
- try{if(!navigator.mediaDevices)throw 0;const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),a=audio(),an=a.createAnalyser();an.fftSize=8192;const node=a.createMediaStreamSource(stream);node.connect(an);
-  const M=micOn={stream,an,node,b:new Float32Array(8192),env:[1,1,1,1,1],t:a.currentTime,on:-9,acc:a.currentTime,told:0,c:null,n:0,tn:0,tm:null};M.iv=setInterval(()=>hear(M),35);
+ if(run?.mode==='wait'&&now-Math.max(M.ok,M.on)>10){M.ok=now;coach('I can’t hear you clearly. Put the phone right by the strings or speaker, or tap the glowing note.')}
+ M.tn=0;if(r.m!=null&&r.cl>.85&&(!run||r.rms>M.ref*.3)&&fresh&&age>.09&&M.n>=(run?4:2)&&M.on!==M.told&&(!run||r.cl>.92&&!prev.some(n=>pc(n.m)===pc(r.m)))){M.told=M.on;press(r.m,true)}}
+async function mic(){if(micOn){micOn.stream.getTracks().forEach(t=>t.stop());clearInterval(micOn.iv);micOn=null;$('mic').style.background='';$('mic').textContent='Use mic';$('mic').setAttribute('aria-pressed',false);return}
+ try{if(!navigator.mediaDevices)throw 0;const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),a=audio(),an=a.createAnalyser();an.fftSize=8192;const node=a.createMediaStreamSource(stream);hp=a.createBiquadFilter(),lp=a.createBiquadFilter();hp.type='highpass';lp.type='lowpass';lp.frequency.value=5000;node.connect(hp).connect(lp).connect(an);
+  const M=micOn={stream,an,node,hp,lp,fl:1,gate:.004,lv:0,ref:0,ok:a.currentTime,b:new Float32Array(8192),env:[1,1,1,1,1],t:a.currentTime,on:-9,acc:a.currentTime,told:0,c:null,n:0,tn:0,tm:null};M.iv=setInterval(()=>hear(M),35);
   $('mic').textContent='Mic is on';$('mic').setAttribute('aria-pressed',true);coach(pref.mode==='listen'?'Mic is on. Choose Wait for me to play along.':'Listening. Play the glowing note to start. For chords, one right note is enough.')}
  catch{coach('The mic isn’t available here. Browsers often block it for saved files. You can still tap the notes.')}}
 
