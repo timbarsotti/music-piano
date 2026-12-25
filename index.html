@@ -70,7 +70,8 @@ textarea{display:block;width:100%;font:16px/1.25 ui-monospace,Menlo,Consolas,mon
 <div class="seg" id="mode" role="group" aria-label="Practice mode"><button data-v="listen">Listen</button><button data-v="wait">Wait for me</button><button data-v="time">In time</button></div>
 <div class="seg" id="hand" role="group" aria-label="Hand"><button data-v="R">Right</button><button data-v="L">Left</button><button data-v="B">Both</button></div>
 <div class="row"><button class="main" id="play">Start</button><button id="mic" aria-pressed="false">Use mic</button></div>
-<div class="row"><label>Speed <input type="range" id="speed" min="30" max="120" step="5" value="60"><output id="spo">60%</output></label><label style="flex:none"><input type="checkbox" id="loop">Loop</label></div>
+<div class="row"><label>Speed <input type="range" id="speed" min="30" max="120" step="5" value="60"><output id="spo">60%</output></label></div>
+<div class="row"><label><input type="checkbox" id="auto" checked>Move on by itself</label><label style="flex:none"><input type="checkbox" id="loop">Loop this part</label></div>
 </div>
 <dialog id="dlg"><h2>Add a song</h2>
 <label>Song name<input id="nm" maxlength="60"></label>
@@ -132,7 +133,7 @@ const DANUBE={id:'danube',name:'The Blue Danube (Strauss)',bpm:150,bar:3,cuts:[2
  ...read('L',3,WD.repeat(6)+WA.repeat(8)+WD.repeat(8)+WG.repeat(5)+WD.repeat(2)+WA.repeat(2)+'D3:3')]};
 let site=[]; // songs published in the repo's songs/ folder
 let custom=load('pf-songs',[]),best=load('pf-best',{}),pref=load('pf-pref',{inst:'piano',song:'canon',mode:'wait',hand:'R',speed:60});
-pref.inst??='piano';let base,song,secs=[],si=0,run=null,rec=null,micOn=null,held=new Map(),flash=[],lo=60,hi=76,pending=null;
+pref.inst??='piano';pref.auto??=true;let base,song,secs=[],si=0,run=null,rec=null,micOn=null,held=new Map(),flash=[],lo=60,hi=76,pending=null;
 const songs=()=>[CANON,ELISE,LULLABY,DANUBE,WARM,...site,...custom];
 
 // sound
@@ -208,16 +209,18 @@ let nextTo=null,ended=-1e9;
 function ready(){if(run||rec||!secs.length||$('dlg').open||performance.now()-ended<500)return[];if(!$('done').hidden)return nextTo?first(nextTo.i,nextTo.h)?.ns.map(q=>q.n)||[]:[];return pref.mode==='listen'?[]:first(si,pref.hand)?.ns.map(q=>q.n)||[]}
 function start(now){clearTimeout(loopT);if(micOn)micOn.acc=ac.currentTime;audio();$('done').hidden=true;const s=secs[si],L=pref.mode==='listen',mine=n=>pref.hand==='B'||n.h===pref.hand,ns=song.notes.filter(n=>inS(n,s));
  run={mode:pref.mode,pos:s.s-(pref.mode==='time'?song.bar:1),end:s.e,gs:L?[]:group(ns.filter(mine)),gi:0,bad:0,auto:ns.filter(n=>L||!mine(n)).sort((a,b)=>a.t-b.t),ai:0,beat:-1e9};if(now===true&&pref.mode==='time'){run.pos=run.gs[0].t;run.beat=Math.floor(run.pos)}ui();coach(L?'Listening…':pref.mode==='time'?'Count in, then play.':'Play the glowing note.')}
-function stop(){run=null;if(rec)rec=null}
-function finish(){const r=run,h=pref.hand;run=null;ended=performance.now();nextTo={i:si,h};if(r.mode==='listen'){pref.mode='wait';ui();$('big').textContent='Your turn';$('msg').textContent=neck()?'Now try it yourself. It waits for you.':`Now try the ${HN[h]}. It waits for you.`;$('next').textContent='Start';nextFn=start;$('done').hidden=false;return}
+function stop(){clearTimeout(loopT);run=null;if(rec)rec=null}
+function finish(){const r=run,h=pref.hand;run=null;ended=performance.now();nextTo={i:si,h};if(r.mode==='listen'){pref.mode='wait';ui();$('big').textContent='Your turn';$('msg').textContent=neck()?'Now try it yourself. It waits for you.':`Now try the ${HN[h]}. It waits for you.`;$('next').textContent='Start';nextFn=start;$('done').hidden=false;moveOn();return}
  const tot=r.gs.reduce((a,x)=>a+x.ns.length,0),ok=r.gs.reduce((a,x)=>a+x.ns.filter(q=>q.ok&&!(r.mode==='wait'&&x.bad)).length,0),sc=Math.round(100*ok/(tot+(r.mode==='time'?r.bad:0)));
  const k=key(si,h);best[k]=Math.max(best[k]||0,sc);save('pf-best',best);ui();
  if($('loop').checked){coach(`${sc}%. Again.`);loopT=setTimeout(()=>!run&&!rec&&start(),900);return}
- $('big').textContent=sc+'%';const f=todo();
+ $('big').textContent=sc+'%';let f=todo();if(!f&&si+1<secs.length){const a=hands(secs[si+1]);f={i:si+1,h:a.includes(h)?h:a[0]}}
  if(sc<90){$('msg').textContent=r.mode==='time'?'Slow it down a little and go again. 90% moves you on.':'Go again. 90% first-try notes moves you on.';$('next').textContent='Try again';nextFn=start}
  else if(f){$('msg').textContent=`Good. Next is ${lab(f.h,f.i)}.`;$('next').textContent='Next step';nextTo=f;nextFn=()=>{si=f.i;pref.hand=f.h;ui();start()}}
  else{$('msg').textContent='Every part is learned. Now play it in time, a bit faster.';nextTo=null;$('next').textContent='Play in time';nextFn=()=>{pref.mode='time';pref.speed=Math.min(120,pref.speed+10);si=secs.length-1;ui();start()}}
- $('done').hidden=false}
+ $('done').hidden=false;if(nextTo)moveOn()}
+// with "Move on by itself" on, press the result card's button after a short pause
+function moveOn(){clearTimeout(loopT);if($('auto').checked)loopT=setTimeout(()=>{if(!run&&!rec&&!$('done').hidden&&!$('dlg').open&&!document.hidden)$('next').click()},2500)}
 let nextFn=start,loopT;
 const rate=()=>rec?rec.bpm/60:song.bpm*pref.speed/6000;
 function press(m,mic,at){if(!mic)tone(m);flash.push({m,t:performance.now(),at:neck()?at||home(m):0});
@@ -288,7 +291,7 @@ function at(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY
 cv.addEventListener('pointerdown',e=>{const m=at(e);if(m==null)return;e.preventDefault();held.set(e.pointerId,m);press(m,false,neck()?tap:0)});
 for(const v of ['pointerup','pointercancel'])addEventListener(v,e=>{if(held.has(e.pointerId)){release(held.get(e.pointerId));held.delete(e.pointerId)}});
 const KB='awsedftgyhujkolp;';
-addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||$('dlg').open||e.target.matches('input,select'))return;const i=KB.indexOf(e.key.toLowerCase());if(i<0||!e.key)return;let b=60;if(neck()?1:lo>60||hi<60)b=Math.floor(lo/12)*12;const nx=(run?.mode==='wait'?run.gs[run.gi]?.ns.filter(q=>!q.ok).map(q=>q.n):ready())?.[0]?.m;if(nx!=null&&(nx<b||nx>b+16))b=Math.floor(nx/12)*12;held.set(e.key.toLowerCase(),b+i);press(b+i)});
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||$('dlg').open||e.target.matches('select'))return;const i=KB.indexOf(e.key.toLowerCase());if(i<0||!e.key)return;let b=60;if(neck()?1:lo>60||hi<60)b=Math.floor(lo/12)*12;const nx=(run?.mode==='wait'?run.gs[run.gi]?.ns.filter(q=>!q.ok).map(q=>q.n):ready())?.[0]?.m;if(nx!=null&&(nx<b||nx>b+16))b=Math.floor(nx/12)*12;held.set(e.key.toLowerCase(),b+i);press(b+i)});
 addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(held.has(k)){release(held.get(k));held.delete(k)}});
 addEventListener('blur',()=>held.clear());document.addEventListener('visibilitychange',()=>{if(document.hidden&&run){stop();ui()}});
 
@@ -386,6 +389,8 @@ $('rec').onclick=()=>{const bar=+$('rs').value;audio();$('dlg').close();stop();$
 $('play').onclick=()=>{clearTimeout(loopT);if(rec){const r=rec;rec=null;const ns=r.ns.map(n=>({m:n.m,t:Math.round(n.t*2)/2,d:n.open?1:Math.max(.5,Math.round(n.d*2)/2),h:neck()?neck().h:n.m>=55?'R':'L'})).filter((n,i,a)=>a.findIndex(x=>x.m===n.m&&x.t===n.t)===i);if(ns.length<2){pick(song.id);coach('Nothing saved: that take had fewer than two notes.');return}store(ns,r.bpm,r.bar)}else if(run){stop();ui()}else start()};
 $('next').onclick=()=>{$('done').hidden=true;nextFn()};$('again').onclick=()=>{$('done').hidden=true;start()};$('mic').onclick=mic;
 for(const id of ['mode','hand'])$(id).onclick=e=>{const v=e.target.dataset.v;if(!v||rec)return;stop();pref[id]=v;save('pf-pref',pref);$('done').hidden=true;ui()};
+$('auto').checked=pref.auto;$('auto').onchange=e=>{pref.auto=e.target.checked;save('pf-pref',pref);if(pref.auto){$('loop').checked=false;if(!$('done').hidden&&nextTo)moveOn()}else clearTimeout(loopT)};
+$('loop').onchange=e=>{$('auto').checked=!e.target.checked&&pref.auto;clearTimeout(loopT)};
 $('speed').oninput=e=>{pref.speed=+e.target.value;$('spo').textContent=pref.speed+'%';save('pf-pref',pref)};
 const ui0=ui;ui=function(){ui0();$('song').add(new Option('Add another song…','+'))};
 const want=pref.song;pick(want);requestAnimationFrame(frame);loadSite(want);
